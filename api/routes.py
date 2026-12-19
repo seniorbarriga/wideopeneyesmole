@@ -26879,7 +26879,7 @@ def _handle_tts(handler, parsed):
     voice = ""
     rate_str = ""
     pitch_str = ""
-    engine = "edge"  # "edge" | "elevenlabs" | "openai" | "browser" (browser is client-side only)
+    engine = "edge"  # "edge" | "elevenlabs" | "openai" | "openrouter" | "browser" (browser is client-side only)
 
     if handler.command != "POST":
         from api.helpers import bad as _bad
@@ -26906,7 +26906,7 @@ def _handle_tts(handler, parsed):
                 persisted_engine = ""
             engine = (
                 persisted_engine
-                if persisted_engine in {"edge", "elevenlabs", "openai"}
+                if persisted_engine in {"edge", "elevenlabs", "openai", "openrouter"}
                 else "edge"
             )
         else:
@@ -27116,6 +27116,82 @@ def _handle_tts(handler, parsed):
             logger.exception("OpenAI TTS generation failed")
             from api.helpers import bad as _bad
             return _bad(handler, "OpenAI TTS generation failed", 500)
+
+        handler.send_response(200)
+        handler.send_header("Content-Type", "audio/mpeg")
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("Content-Length", str(len(audio_data)))
+        handler.end_headers()
+        try:
+            handler.wfile.write(audio_data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        return True
+
+    # ── OpenRouter TTS (OpenAI-compatible audio/speech endpoint) ────────
+    if engine == "openrouter":
+        api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        if not api_key:
+            # Fall back to reading from Hermes .env file (same pattern as
+            # the ElevenLabs/OpenAI branches: secrets live in the profile .env).
+            try:
+                from api.onboarding import _load_env_file
+                from api.profiles import get_active_hermes_home
+                api_key = _load_env_file(get_active_hermes_home() / ".env").get("OPENROUTER_API_KEY", "")
+            except Exception:
+                pass
+        if not api_key:
+            from api.helpers import bad as _bad
+            return _bad(handler, "OpenRouter API key not configured", 503)
+
+        # Resolve model/voice from Hermes config.yaml → built-in defaults.
+        # fish-audio/s3-pro:free returns mp3 without needing an explicit voice.
+        model = "fish-audio/s3-pro:free"
+        or_voice = ""
+        try:
+            from api.config import get_config
+            tts_cfg = (get_config() or {}).get("tts", {})
+            if isinstance(tts_cfg, dict):
+                or_cfg = tts_cfg.get("openrouter", {})
+                if isinstance(or_cfg, dict):
+                    model = or_cfg.get("model") or model
+                    or_voice = or_cfg.get("voice") or ""
+        except Exception:
+            pass  # fall back to defaults
+
+        # A configured voice goes into the JSON body, not the URL, but keep the
+        # same defense-in-depth as the ElevenLabs voice_id check.
+        if or_voice and not re.fullmatch(r'[A-Za-z0-9._:-]+', or_voice):
+            from api.helpers import bad as _bad
+            return _bad(handler, "invalid voice in config", 400)
+
+        req_body = {
+            "model": model,
+            "input": text,
+            "response_format": "mp3",
+        }
+        if or_voice:
+            req_body["voice"] = or_voice
+
+        req = Request("https://openrouter.ai/api/v1/audio/speech",
+                      data=json.dumps(req_body).encode("utf-8"),
+                      headers={
+                          "Authorization": f"Bearer {api_key}",
+                          "Content-Type": "application/json",
+                          "Accept": "audio/mpeg",
+                      })
+
+        try:
+            with _tts_open(req, timeout=60, opener_factory=lambda: build_opener(ProxyHandler({}), _NoRedirectTtsHandler(), _PinnedHTTPSHandler())) as resp:
+                audio_data = _buffer_tts_audio_response(resp)
+        except ValueError:
+            logger.warning("OpenRouter TTS rejected an invalid upstream response", exc_info=True)
+            from api.helpers import bad as _bad
+            return _bad(handler, "OpenRouter TTS generation failed", 502)
+        except Exception:
+            logger.exception("OpenRouter TTS generation failed")
+            from api.helpers import bad as _bad
+            return _bad(handler, "OpenRouter TTS generation failed", 500)
 
         handler.send_response(200)
         handler.send_header("Content-Type", "audio/mpeg")

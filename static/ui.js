@@ -12934,8 +12934,8 @@ function speakMessage(btn){
   if(!clean) return;
 
   const engine=localStorage.getItem('hermes-tts-engine')||'browser';
-  if(engine==='openai'){
-    _playOpenaiTts(clean, btn);
+  if(engine==='openai'||engine==='openrouter'){
+    _playOpenaiTts(clean, btn, engine);
     return;
   }
   if(engine==='elevenlabs'){
@@ -13019,7 +13019,8 @@ function _playElevenLabsTts(text, btn){
   .catch(function(e){ _fail((e&&e.message)||'ElevenLabs TTS failed'); });
 }
 
-function _playOpenaiTts(text, btn){
+function _playOpenaiTts(text, btn, engineName){
+  engineName=engineName||'openai';
   if(btn) btn.dataset.speaking='1';
   // Generation token: every new playback invalidates all in-flight callbacks
   // of prior plays (`_ttsSpeaking` alone cannot distinguish playback A from
@@ -13067,7 +13068,7 @@ function _playOpenaiTts(text, btn){
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
         text:chunks[i],
-        engine:'openai',
+        engine:engineName,
         // #7529: ALWAYS send the captured profile, including 'default'.
         // S.activeProfile starts as 'default' and _handle_tts only rejects an
         // explicit mismatch, so a request with no profile is accepted under
@@ -13315,8 +13316,8 @@ function autoReadLastAssistant(){
   // Without it, a new auto-read could overlap the previous engine's audio
   // and leave a manual button visibly stuck in the speaking state.
   stopTTS();
-  if(engine==='openai'){
-    _playOpenaiTts(clean, null);
+  if(engine==='openai'||engine==='openrouter'){
+    _playOpenaiTts(clean, null, engine);
     return;
   }
   if(engine==='elevenlabs'){

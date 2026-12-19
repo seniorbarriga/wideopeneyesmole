@@ -534,10 +534,13 @@ def test_openai_voice_placeholder_in_panels():
 
 def test_play_openai_tts_exists_in_ui_js():
     src = (STATIC_DIR / "ui.js").read_text(encoding="utf-8")
-    assert 'function _playOpenaiTts(text, btn)' in src
+    # Fork: the engine is parameterized so the same chunked pipeline serves
+    # both the OpenAI and OpenRouter server engines (engineName defaults to
+    # 'openai', preserving the original behavior for existing callers).
+    assert 'function _playOpenaiTts(text, btn, engineName)' in src
     # Chunked streaming playback: requests are sent per chunk, not as one blob.
     assert "text:chunks[i]" in src
-    assert "engine:'openai'" in src
+    assert "engine:engineName" in src
     # Each chunk request pins the profile that owns the playback, so a
     # mid-playback profile switch cannot speak A's text under B's credentials.
     assert "playbackProfile=(S&&S.activeProfile)||'default';" in src
@@ -728,9 +731,11 @@ def test_tts_unrelated_profile_still_rejected(monkeypatch):
 
 def test_boot_js_handles_openai_engine():
     src = (STATIC_DIR / "boot.js").read_text(encoding="utf-8")
-    assert 'if(engine==="openai")' in src
+    # Fork: the voice-mode branch serves OpenAI and OpenRouter (the body sends
+    # the selected engine through).
+    assert 'if(engine==="openai"||engine==="openrouter")' in src
     # #7529: the voice-mode openai branch pins the captured profile, so a switch
     # while the shared scheduler holds or retries the request cannot move it to
     # the new profile. (The body used to omit the profile entirely.)
-    assert "body: JSON.stringify({text: clean, engine: 'openai', profile: _ttsProfile})" in src
+    assert "body: JSON.stringify({text: clean, engine: engine, profile: _ttsProfile})" in src
     assert "const _ttsProfile=(S&&S.activeProfile)||'default';" in src

@@ -59,14 +59,15 @@ class TestTtsUtilityFunctions:
 
     def test_speak_message_routes_openai(self):
         src = _read('ui.js')
-        assert "if(engine==='openai')" in src, \
-            "speakMessage must branch for the OpenAI TTS engine"
-        assert '_playOpenaiTts(clean, btn);' in src, \
+        # Fork: the branch also serves the OpenRouter server engine.
+        assert "if(engine==='openai'||engine==='openrouter')" in src, \
+            "speakMessage must branch for the OpenAI/OpenRouter TTS engines"
+        assert '_playOpenaiTts(clean, btn, engine);' in src, \
             "speakMessage must route OpenAI TTS through _playOpenaiTts"
 
     def test_auto_read_routes_openai(self):
         src = _read('ui.js')
-        assert '_playOpenaiTts(clean, null);' in src, \
+        assert '_playOpenaiTts(clean, null, engine);' in src, \
             "autoReadLastAssistant must route OpenAI TTS through _playOpenaiTts"
 
 

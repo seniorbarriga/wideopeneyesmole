@@ -2465,7 +2465,7 @@ window.renderTranscript=function(container, messages, opts){
       });
       return;
     }
-    if(engine==="openai"){
+    if(engine==="openai"||engine==="openrouter"){
       const gen=_beginTtsPlayback();
       const _owns=function(){ return _ownsTtsPlayback(gen); };
       // #7529: capture the profile at request-build time. The shared scheduler
@@ -2478,7 +2478,7 @@ window.renderTranscript=function(container, messages, opts){
       _sendTtsRequest({
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({text: clean, engine: 'openai', profile: _ttsProfile})
+        body: JSON.stringify({text: clean, engine: engine, profile: _ttsProfile})
       }, _owns)
       .then(res => {
         if(!_owns()) return;
